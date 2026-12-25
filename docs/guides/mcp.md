@@ -30,7 +30,7 @@ Use a verified, published version containing the feature (`onesearch@<published-
 按[开发指南](development.md)的工具链，从仓库根目录构建；Windows PowerShell 示例：
 
 ```powershell
-mise exec -- go build -o ./bin/onesearch.exe ./cmd/onesearch
+go build -o ./bin/onesearch.exe ./cmd/onesearch
 ```
 
 将 host 的 `command` 改为本地构建 binary 的路径，`args` 改为 `["mcp"]`；路径相对 host 的工作目录解析，不一定是仓库目录。macOS/Linux 构建输出使用 `./bin/onesearch`。不要在发布前以 npx 拉取的旧 binary 验收新入口。

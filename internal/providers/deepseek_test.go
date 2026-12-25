@@ -143,10 +143,10 @@ func TestDeepSeekLocalValidationSendsNoRequest(t *testing.T) {
 		options DeepSeekSearchOptions
 	}{
 		{"blank_query", "   ", DeepSeekSearchOptions{Count: 10}},
-		{"query_129_runes", longQuery, DeepSeekSearchOptions{Count: 10}},
+		{"query_over_max_runes", longQuery, DeepSeekSearchOptions{Count: 10}},
 		{"count_zero", "q", DeepSeekSearchOptions{Count: 0}},
 		{"count_51", "q", DeepSeekSearchOptions{Count: 51}},
-		{"ori_question_129_runes", "q", DeepSeekSearchOptions{Count: 10, OriQuestion: longQuery}},
+		{"ori_question_over_max_runes", "q", DeepSeekSearchOptions{Count: 10, OriQuestion: longQuery}},
 		{"invalid_localization", "q", DeepSeekSearchOptions{Count: 10, Localization: "not-an-ip"}},
 	}
 	for _, tt := range searchCases {
@@ -177,10 +177,10 @@ func TestDeepSeekLocalValidationSendsNoRequest(t *testing.T) {
 		t.Fatalf("local validation sent %d requests", count)
 	}
 
-	// 128 rune 恰好合法，应发出请求。
+	// 10000 rune 恰好合法，应发出请求。
 	got := client.SearchResult(context.Background(), strings.Repeat("中", DeepSeekMaxQueryRunes), DeepSeekSearchOptions{Count: 50})
 	if got["ok"] != true || count != 1 {
-		t.Fatalf("128-rune query: result = %#v, requests = %d", got, count)
+		t.Fatalf("max-rune query: result = %#v, requests = %d", got, count)
 	}
 }
 

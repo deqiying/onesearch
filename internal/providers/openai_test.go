@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/deqiying/onesearch/internal/sources"
 )
 
 func TestOpenAIEndpointURLAddsV1WhenMissing(t *testing.T) {
@@ -93,6 +96,93 @@ func TestOpenAICompatibleSendsConfiguredToolsAndToolChoice(t *testing.T) {
 	}
 	if got != "ok" {
 		t.Fatalf("response = %q, want ok", got)
+	}
+}
+
+func TestOpenAICompatibleSendsWebSearchOptionsAndParsesURLCitations(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		wantOpts := map[string]any{"search_context_size": "medium"}
+		if !reflect.DeepEqual(payload["web_search_options"], wantOpts) {
+			t.Fatalf("web_search_options = %#v, want %#v", payload["web_search_options"], wantOpts)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"choices": [{
+				"message": {
+					"content": "cited answer",
+					"annotations": [
+						{"type": "url_citation", "url_citation": {"url": "https://example.com/a", "title": "Example A"}},
+						{"type": "url_citation", "url": "https://example.com/b", "title": "Example B"}
+					]
+				}
+			}],
+			"citations": ["https://example.com/a", "https://example.com/c"]
+		}`))
+	}))
+	defer server.Close()
+
+	got, err := (OpenAICompatible{
+		APIURL:           server.URL,
+		APIKey:           "key",
+		Model:            "gpt-5-search-api",
+		WebSearchOptions: map[string]any{"search_context_size": "medium"},
+	}).Search(context.Background(), "q", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, gotSources := sources.SplitAnswerAndSources(got)
+	if answer != "cited answer" {
+		t.Fatalf("answer = %q", answer)
+	}
+	wantSources := []map[string]any{
+		{"url": "https://example.com/a", "title": "Example A"},
+		{"url": "https://example.com/c"},
+		{"url": "https://example.com/b", "title": "Example B"},
+	}
+	if len(gotSources) != len(wantSources) {
+		t.Fatalf("sources = %#v, want %d items", gotSources, len(wantSources))
+	}
+	seen := map[string]string{}
+	for _, s := range gotSources {
+		urlValue, _ := s["url"].(string)
+		titleValue, _ := s["title"].(string)
+		seen[urlValue] = titleValue
+	}
+	if seen["https://example.com/b"] != "Example B" {
+		t.Fatalf("missing flat url_citation: %#v", gotSources)
+	}
+	if _, ok := seen["https://example.com/a"]; !ok {
+		t.Fatalf("missing nested url_citation: %#v", gotSources)
+	}
+	if _, ok := seen["https://example.com/c"]; !ok {
+		t.Fatalf("missing legacy citation: %#v", gotSources)
+	}
+}
+
+func TestOpenAICompatibleSSECollectsAnnotationsAndCitations(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"hello \"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"world\",\"annotations\":[{\"type\":\"url_citation\",\"url_citation\":{\"url\":\"https://example.com/sse\",\"title\":\"SSE Doc\"}}]}}]}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+
+	got, err := (OpenAICompatible{APIURL: server.URL, APIKey: "key", Model: "gpt-test", Stream: true}).Search(context.Background(), "q", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, gotSources := sources.SplitAnswerAndSources(got)
+	if answer != "hello world" {
+		t.Fatalf("answer = %q", answer)
+	}
+	want := []map[string]any{{"url": "https://example.com/sse", "title": "SSE Doc"}}
+	if !reflect.DeepEqual(gotSources, want) {
+		t.Fatalf("sources = %#v, want %#v", gotSources, want)
 	}
 }
 

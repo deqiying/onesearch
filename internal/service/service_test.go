@@ -560,24 +560,32 @@ func TestAnswerSearchUsesConfiguredCapabilityProviderViaAdapterRegistry(t *testi
 	}
 }
 
-func TestOpenAIResponsesRunnerIgnoresLegacySettingsAndStreamOverride(t *testing.T) {
+func TestOpenAIResponsesRunnerUsesStandardResponsesDefaultsAndOverrides(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/alpha/search" {
-			t.Fatalf("path = %q, want /v1/alpha/search", r.URL.Path)
+		if r.URL.Path != "/v1/responses" {
+			t.Fatalf("path = %q, want /v1/responses", r.URL.Path)
 		}
 		var payload map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Fatal(err)
 		}
-		if payload["model"] != "gpt-test" {
-			t.Fatalf("model = %#v", payload["model"])
+		if payload["model"] != "gpt-override" || payload["stream"] != true || payload["tool_choice"] != "required" {
+			t.Fatalf("responses payload = %#v", payload)
 		}
-		for _, field := range []string{"stream", "tools", "tool_choice", "instructions", "input"} {
-			if _, ok := payload[field]; ok {
-				t.Fatalf("legacy field %q found in Alpha request: %#v", field, payload)
-			}
+		if include, ok := payload["include"].([]any); !ok || !reflect.DeepEqual(include, []any{"web_search_call.action.sources"}) {
+			t.Fatalf("include = %#v", payload["include"])
 		}
-		_, _ = w.Write([]byte(`{"output":"answer"}`))
+		tools, ok := payload["tools"].([]any)
+		if !ok || len(tools) != 1 || tools[0].(map[string]any)["type"] != "web_search" {
+			t.Fatalf("tools = %#v", payload["tools"])
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"output": [
+				{"type": "web_search_call", "action": {"type": "search", "sources": [{"type": "url", "url": "https://example.com/action"}]}},
+				{"type": "message", "content": [{"type": "output_text", "text": "responses answer", "annotations": [{"type": "url_citation", "url": "https://example.com/cited", "title": "Cited"}]}]}
+			]
+		}`))
 	}))
 	defer server.Close()
 
@@ -601,6 +609,103 @@ func TestOpenAIResponsesRunnerIgnoresLegacySettingsAndStreamOverride(t *testing.
 				"base_url":     server.URL,
 				"api_key":      "test-key",
 				"settings": map[string]any{
+					"model": "gpt-config",
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	stream := true
+	runners, err := New(cfg).mainProviderConfigs("gpt-override", "auto", &stream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runners) != 1 || !runners[0].Stream || !reflect.DeepEqual(runners[0].Include, []string{"web_search_call.action.sources"}) {
+		t.Fatalf("runners = %#v", runners)
+	}
+	got := New(cfg).Search(t.Context(), "plain question", SearchOptions{Model: "gpt-override", Stream: &stream})
+	if got["ok"] != true || got["content"] != "responses answer" || got["model"] != "gpt-override" || got["provider_mode"] != "openai-responses" {
+		t.Fatalf("search result = %#v", got)
+	}
+	wantSources := []map[string]any{
+		{"url": "https://example.com/cited", "title": "Cited"},
+		{"url": "https://example.com/action"},
+	}
+	if !reflect.DeepEqual(got["sources"], wantSources) {
+		t.Fatalf("sources = %#v, want %#v", got["sources"], wantSources)
+	}
+}
+
+func TestOpenAIResponsesAllowsOptingOutOfInclude(t *testing.T) {
+	clearProviderEnv(t)
+	cfg := testConfig(t)
+	if err := cfg.SetFile(map[string]any{
+		"schema_version": 1,
+		"routes":         map[string]any{"answer_search": []any{"openai_responses"}},
+		"providers": map[string]any{
+			"openai_responses": map[string]any{
+				"enabled":      true,
+				"adapter":      "openai_responses",
+				"capabilities": []any{"answer_search"},
+				"api_key":      "test-key",
+				"settings":     map[string]any{"include": false},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runners, err := New(cfg).mainProviderConfigs("", "auto", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runners) != 1 || len(runners[0].Include) != 0 {
+		t.Fatalf("include opt-out failed: %#v", runners)
+	}
+}
+
+func TestOpenAICodexRunnerIgnoresLegacySettingsAndStreamOverride(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/alpha/search" {
+			t.Fatalf("path = %q, want /v1/alpha/search", r.URL.Path)
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload["model"] != "gpt-test" {
+			t.Fatalf("model = %#v", payload["model"])
+		}
+		for _, field := range []string{"stream", "tools", "tool_choice", "instructions", "input", "include"} {
+			if _, ok := payload[field]; ok {
+				t.Fatalf("legacy field %q found in Alpha request: %#v", field, payload)
+			}
+		}
+		_, _ = w.Write([]byte(`{"output":"answer"}`))
+	}))
+	defer server.Close()
+
+	clearProviderEnv(t)
+	cfg := testConfig(t)
+	if err := cfg.SetFile(map[string]any{
+		"schema_version": 1,
+		"routes": map[string]any{
+			"answer_search": []any{"openai_codex"},
+		},
+		"profiles": map[string]any{
+			"standard": map[string]any{
+				"required_capabilities": []any{"answer_search"},
+			},
+		},
+		"providers": map[string]any{
+			"openai_codex": map[string]any{
+				"enabled":      true,
+				"adapter":      "openai_codex",
+				"capabilities": []any{"answer_search"},
+				"base_url":     server.URL,
+				"api_key":      "test-key",
+				"settings": map[string]any{
 					"model":       "gpt-test",
 					"stream":      true,
 					"tools":       []any{},
@@ -617,7 +722,7 @@ func TestOpenAIResponsesRunnerIgnoresLegacySettingsAndStreamOverride(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(runners) != 1 {
+	if len(runners) != 1 || runners[0].Mode != "openai-codex" {
 		t.Fatalf("runners = %#v", runners)
 	}
 	if runners[0].Stream || len(runners[0].Tools) != 0 || runners[0].ToolChoice != nil {
@@ -632,7 +737,7 @@ func TestOpenAIResponsesRunnerIgnoresLegacySettingsAndStreamOverride(t *testing.
 	}
 }
 
-func TestSearchUsesOpenAIAlphaOutputSourcesAndModelOverride(t *testing.T) {
+func TestSearchUsesOpenAICodexOutputSourcesAndModelOverride(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/alpha/search" {
 			t.Fatalf("path = %q, want /v1/alpha/search", r.URL.Path)
@@ -656,7 +761,7 @@ func TestSearchUsesOpenAIAlphaOutputSourcesAndModelOverride(t *testing.T) {
 	if err := cfg.SetFile(map[string]any{
 		"schema_version": 1,
 		"routes": map[string]any{
-			"answer_search": []any{"openai_responses"},
+			"answer_search": []any{"openai_codex"},
 		},
 		"profiles": map[string]any{
 			"standard": map[string]any{
@@ -664,9 +769,9 @@ func TestSearchUsesOpenAIAlphaOutputSourcesAndModelOverride(t *testing.T) {
 			},
 		},
 		"providers": map[string]any{
-			"openai_responses": map[string]any{
+			"openai_codex": map[string]any{
 				"enabled":      true,
-				"adapter":      "openai_responses",
+				"adapter":      "openai_codex",
 				"capabilities": []any{"answer_search"},
 				"base_url":     server.URL,
 				"api_key":      "test-key",
@@ -683,7 +788,7 @@ func TestSearchUsesOpenAIAlphaOutputSourcesAndModelOverride(t *testing.T) {
 	}
 	stream := true
 	got := New(cfg).Search(t.Context(), "plain question", SearchOptions{Model: "gpt-override", Stream: &stream})
-	if got["ok"] != true || got["content"] != "alpha answer" || got["model"] != "gpt-override" {
+	if got["ok"] != true || got["content"] != "alpha answer" || got["model"] != "gpt-override" || got["provider_mode"] != "openai-codex" {
 		t.Fatalf("search result = %#v", got)
 	}
 	wantSources := []map[string]any{{"url": "https://example.com/source", "title": "Example"}}
@@ -692,7 +797,7 @@ func TestSearchUsesOpenAIAlphaOutputSourcesAndModelOverride(t *testing.T) {
 	}
 }
 
-func TestOpenAIAlphaHTTPFailureUsesServiceFallbackWithoutResponsesRetry(t *testing.T) {
+func TestOpenAICodexHTTPFailureUsesServiceFallbackWithoutResponsesRetry(t *testing.T) {
 	tests := []struct {
 		name         string
 		status       int
@@ -733,7 +838,7 @@ func TestOpenAIAlphaHTTPFailureUsesServiceFallbackWithoutResponsesRetry(t *testi
 			if err := cfg.SetFile(map[string]any{
 				"schema_version": 1,
 				"routes": map[string]any{
-					"answer_search": []any{"openai_responses", "openai_compatible"},
+					"answer_search": []any{"openai_codex", "openai_compatible"},
 				},
 				"profiles": map[string]any{
 					"standard": map[string]any{
@@ -741,9 +846,9 @@ func TestOpenAIAlphaHTTPFailureUsesServiceFallbackWithoutResponsesRetry(t *testi
 					},
 				},
 				"providers": map[string]any{
-					"openai_responses": map[string]any{
+					"openai_codex": map[string]any{
 						"enabled":      true,
-						"adapter":      "openai_responses",
+						"adapter":      "openai_codex",
 						"capabilities": []any{"answer_search"},
 						"base_url":     alpha.URL,
 						"api_key":      "alpha-key",
@@ -796,10 +901,11 @@ func TestOpenAICompatibleRunnerSupportsOptionalToolsAndToolChoice(t *testing.T) 
 				"capabilities": []any{"answer_search"},
 				"api_key":      "test-key",
 				"settings": map[string]any{
-					"model":       "gpt-test",
-					"stream":      true,
-					"tools":       []any{map[string]any{"type": "web_search"}},
-					"tool_choice": "auto",
+					"model":              "gpt-test",
+					"stream":             true,
+					"tools":              []any{map[string]any{"type": "web_search"}},
+					"tool_choice":        "auto",
+					"web_search_options": map[string]any{"search_context_size": "medium"},
 				},
 			},
 		},
@@ -819,6 +925,9 @@ func TestOpenAICompatibleRunnerSupportsOptionalToolsAndToolChoice(t *testing.T) 
 	}
 	if runners[0].ToolChoice != "auto" {
 		t.Fatalf("runner tool_choice = %#v, want auto", runners[0].ToolChoice)
+	}
+	if !reflect.DeepEqual(runners[0].WebSearchOptions, map[string]any{"search_context_size": "medium"}) {
+		t.Fatalf("runner web_search_options = %#v", runners[0].WebSearchOptions)
 	}
 }
 
@@ -882,10 +991,10 @@ func TestSearchCanForceRepoWiki(t *testing.T) {
 	}))
 	defer deepwiki.Close()
 	openai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/alpha/search" {
-			t.Fatalf("path = %q, want /v1/alpha/search", r.URL.Path)
+		if r.URL.Path != "/v1/responses" {
+			t.Fatalf("path = %q, want /v1/responses", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"output":"answer","results":[]}`))
+		_, _ = w.Write([]byte(`{"output":[{"type":"message","content":[{"type":"output_text","text":"answer"}]}]}`))
 	}))
 	defer openai.Close()
 
@@ -946,10 +1055,10 @@ func TestSearchForcedRepoWikiIgnoresAnswerProviderFilter(t *testing.T) {
 	}))
 	defer deepwiki.Close()
 	openai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/alpha/search" {
-			t.Fatalf("path = %q, want /v1/alpha/search", r.URL.Path)
+		if r.URL.Path != "/v1/responses" {
+			t.Fatalf("path = %q, want /v1/responses", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"output":"answer","results":[]}`))
+		_, _ = w.Write([]byte(`{"output":[{"type":"message","content":[{"type":"output_text","text":"answer"}]}]}`))
 	}))
 	defer openai.Close()
 
@@ -1020,10 +1129,10 @@ func TestSearchCapabilityProviderFilterUsesSourceProviderOnly(t *testing.T) {
 	}))
 	defer tavily.Close()
 	openai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/alpha/search" {
-			t.Fatalf("path = %q, want /v1/alpha/search", r.URL.Path)
+		if r.URL.Path != "/v1/responses" {
+			t.Fatalf("path = %q, want /v1/responses", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"output":"answer","results":[]}`))
+		_, _ = w.Write([]byte(`{"output":[{"type":"message","content":[{"type":"output_text","text":"answer"}]}]}`))
 	}))
 	defer openai.Close()
 
@@ -1106,10 +1215,10 @@ func TestSearchFetchSourcesAddsPageEvidence(t *testing.T) {
 	}))
 	defer tavily.Close()
 	openai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/alpha/search" {
-			t.Fatalf("path = %q, want /v1/alpha/search", r.URL.Path)
+		if r.URL.Path != "/v1/responses" {
+			t.Fatalf("path = %q, want /v1/responses", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"output":"answer","results":[]}`))
+		_, _ = w.Write([]byte(`{"output":[{"type":"message","content":[{"type":"output_text","text":"answer"}]}]}`))
 	}))
 	defer openai.Close()
 

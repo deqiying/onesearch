@@ -68,12 +68,11 @@ For native MCP tools instead of CLI execution, follow [MCP integration](docs/gui
 
 ## Development
 
-Build and test with the Go version pinned by `mise.toml` and `go.mod`, from the repository root:
+Build and test with Go `1.26+` (as declared by `go.mod` and `mise.toml`) from the repository root:
 
 ```powershell
-mise install
-mise exec -- go test ./...
-mise exec -- go build -o ./bin/onesearch.exe ./cmd/onesearch
+go test ./...
+go build -o ./bin/onesearch.exe ./cmd/onesearch
 ./bin/onesearch.exe --version
 ```
 

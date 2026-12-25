@@ -64,7 +64,10 @@ func TestSearchExtraSourcesUsesDeepSeekWithTruncatedQueryAndClampedCount(t *test
 		return http.StatusOK, `{"results":[{"title":"DeepSeek source","url":"https://deepseek.example/a","snippet":"short snippet","summary":"long summary","content":"","site_name":"Example","date":null,"rerank_score":2.1,"authority":3}]}`
 	})
 	openai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"output":"answer","results":[]}`))
+		if r.URL.Path != "/v1/responses" {
+			t.Fatalf("path = %q, want /v1/responses", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"output":[{"type":"message","content":[{"type":"output_text","text":"answer"}]}]}`))
 	}))
 	defer openai.Close()
 
@@ -94,7 +97,7 @@ func TestSearchExtraSourcesUsesDeepSeekWithTruncatedQueryAndClampedCount(t *test
 		t.Fatal(err)
 	}
 
-	longQuery := strings.Repeat("长", 140)
+	longQuery := strings.Repeat("长", providers.DeepSeekMaxQueryRunes+20)
 	got := New(cfg).Search(t.Context(), longQuery, SearchOptions{Validation: "fast", Providers: "openai_responses", ProviderFilters: map[string]string{"source_search": "deepseek"}, ExtraSources: 80})
 	if got["ok"] != true {
 		t.Fatalf("search failed: %#v", got)
@@ -104,7 +107,7 @@ func TestSearchExtraSourcesUsesDeepSeekWithTruncatedQueryAndClampedCount(t *test
 	}
 	payload := deepseek.payloads[0]
 	query, _ := payload["query"].(string)
-	if utf8.RuneCountInString(query) != 128 || payload["count"] != float64(50) || payload["need_content"] != false {
+	if utf8.RuneCountInString(query) != providers.DeepSeekMaxQueryRunes || payload["count"] != float64(50) || payload["need_content"] != false {
 		t.Fatalf("payload = %#v (query runes %d)", payload, utf8.RuneCountInString(query))
 	}
 	for _, key := range []string{"ori_question", "localization"} {

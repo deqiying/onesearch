@@ -18,7 +18,7 @@ import (
 
 const openAIAlphaSearchResponseLimit = 8 * 1024 * 1024
 
-type OpenAIResponses struct {
+type OpenAICodex struct {
 	APIURL string
 	APIKey string
 	Model  string
@@ -44,11 +44,11 @@ type openAIAlphaSearchSettings struct {
 	ExternalWebAccess bool     `json:"external_web_access"`
 }
 
-func (p OpenAIResponses) Name() string {
-	return "OpenAI Responses"
+func (p OpenAICodex) Name() string {
+	return "OpenAI Codex"
 }
 
-func (p OpenAIResponses) Search(ctx context.Context, query, platform string) (string, error) {
+func (p OpenAICodex) Search(ctx context.Context, query, platform string) (string, error) {
 	requestID, err := newOpenAIAlphaSearchRequestID()
 	if err != nil {
 		return "", err
@@ -234,7 +234,7 @@ func validateOpenAIAlphaSearchBaseURL(apiURL string) error {
 	}
 	path := strings.ToLower(strings.TrimRight(parsed.Path, "/"))
 	if strings.HasSuffix(path, "/alpha/search") || strings.HasSuffix(path, "/responses") {
-		return &ProviderError{Type: "parameter_error", Message: "openai_responses base_url must be an API root, not a complete endpoint"}
+		return &ProviderError{Type: "parameter_error", Message: "openai_codex base_url must be an API root, not a complete endpoint"}
 	}
 	return nil
 }

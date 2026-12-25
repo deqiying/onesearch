@@ -6,40 +6,35 @@
 
 ## 工具链与构建
 
-以 [mise.toml](../../mise.toml) 的 Go `1.26.5` 和 [go.mod](../../go.mod) 的 Go `1.26` 要求为准。先检查命令解析结果，避免调用其他 Go 版本。`mise install` 会安装缺失的工具链，需要允许安装和下载。
+以 [go.mod](../../go.mod) 的 Go `1.26` 和 [mise.toml](../../mise.toml) 的 Go `1.26.5` 要求为准。确保当前 `PATH` 中的 `go` 满足版本要求即可直接运行命令（使用 mise 的环境可先运行 `mise install`）。
 
 PowerShell：
 
 ```powershell
-Get-Command mise, go -All
-mise install
-mise exec -- go version
-mise exec -- go build -o ./bin/onesearch.exe ./cmd/onesearch
+go version
+go build -o ./bin/onesearch.exe ./cmd/onesearch
 ./bin/onesearch.exe --version
 ```
 
 macOS/Linux Bash：
 
 ```bash
-command -v mise
-command -v go
-mise install
-mise exec -- go version
-mise exec -- go build -o ./bin/onesearch ./cmd/onesearch
+go version
+go build -o ./bin/onesearch ./cmd/onesearch
 ./bin/onesearch --version
 ```
 
-mise 将 module/build cache 放在 `.cache/go-mod` 与 `.cache/go-build`。若不通过 mise 运行，必须自行满足 Go 版本要求；缓存无写权限时可在 PowerShell 中设置 `$env:GOCACHE = Join-Path (Get-Location) '.gocache'` 后运行 Go 命令。
+若使用 mise，[mise.toml](../../mise.toml) 会将 module/build cache 放在 `.cache/go-mod` 与 `.cache/go-build`；非 mise 环境下如果默认缓存目录无写权限，可在 PowerShell 中设置 `$env:GOCACHE = Join-Path (Get-Location) '.gocache'` 后再运行 Go 命令。
 
 ## 测试与静态发现
 
 ```powershell
-mise exec -- go test ./...
+go test ./...
 
 # 按影响范围运行
-mise exec -- go test ./internal/cli ./internal/commandcontract ./internal/skills
-mise exec -- go test ./internal/config ./internal/providers ./internal/output
-mise exec -- go test ./internal/mcpserver ./internal/execution
+go test ./internal/cli ./internal/commandcontract ./internal/skills
+go test ./internal/config ./internal/providers ./internal/output
+go test ./internal/mcpserver ./internal/execution
 
 # 检查构建后的静态发现，不使用个人 provider 配置
 ./bin/onesearch.exe schema search --format json
@@ -60,7 +55,7 @@ macOS/Linux 将 `.exe` 路径替换为 `./bin/onesearch`。测试可能使用本
 ```powershell
 $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('onesearch-mcp-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $scratch | Out-Null
-mise exec -- go build -o (Join-Path $scratch 'onesearch.exe') ./cmd/onesearch
+go build -o (Join-Path $scratch 'onesearch.exe') ./cmd/onesearch
 node scripts/test-mcp.mjs --binary (Join-Path $scratch 'onesearch.exe') --scratch $scratch
 ```
 
@@ -68,7 +63,7 @@ macOS/Linux Bash：
 
 ```bash
 scratch="$(mktemp -d)"
-mise exec -- go build -o "$scratch/onesearch" ./cmd/onesearch
+go build -o "$scratch/onesearch" ./cmd/onesearch
 node scripts/test-mcp.mjs --binary "$scratch/onesearch" --scratch "$scratch"
 ```
 

@@ -26,7 +26,7 @@ func TestXAIResponsesKeepsResponsesJSONAndSSEWire(t *testing.T) {
 			contentType: "text/event-stream",
 			body: "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"sse\"}\n\n" +
 				"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\" answer\"}\n\n" +
-				"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n",
+				"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"sse answer\",\"annotations\":[{\"type\":\"url_citation\",\"url\":\"https://example.com\",\"title\":\"Example\"}]}]}]}}\n\n",
 			want: "sse answer",
 		},
 	}
@@ -75,6 +75,9 @@ func TestXAIResponsesKeepsResponsesJSONAndSSEWire(t *testing.T) {
 			}
 			if !strings.Contains(got, tt.want) {
 				t.Fatalf("response = %q, want text %q", got, tt.want)
+			}
+			if !strings.Contains(got, "https://example.com") {
+				t.Fatalf("response = %q, want citation source URL", got)
 			}
 		})
 	}

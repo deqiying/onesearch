@@ -15,6 +15,7 @@ const (
 	AdapterFirecrawl            = "firecrawl"
 	AdapterMCPStdio             = "mcp_stdio"
 	AdapterOpenAIChatCompletion = "openai_chat_completions"
+	AdapterOpenAICodex          = "openai_codex"
 	AdapterOpenAIResponses      = "openai_responses"
 	AdapterTavily               = "tavily"
 	AdapterXAIResponses         = "xai_responses"
@@ -29,6 +30,7 @@ var supportedAdapters = map[string]struct{}{
 	AdapterFirecrawl:            {},
 	AdapterMCPStdio:             {},
 	AdapterOpenAIChatCompletion: {},
+	AdapterOpenAICodex:          {},
 	AdapterOpenAIResponses:      {},
 	AdapterTavily:               {},
 	AdapterXAIResponses:         {},
@@ -488,8 +490,26 @@ func defaultProviders() map[string]ProviderDefinition {
 			BaseURL:      "https://api.openai.com/v1",
 			APIKeyEnv:    "OPENAI_API_KEY",
 			Enabled:      false,
+			Settings: map[string]any{
+				"model":       "gpt-4.1",
+				"stream":      false,
+				"tools":       []string{"web_search"},
+				"tool_choice": "required",
+				"include":     []string{"web_search_call.action.sources"},
+			},
+			Aliases: []string{"openai-responses", "responses"},
+		},
+		// openai_codex 承载 Codex standalone 搜索协议 /v1/alpha/search，默认禁用且不写入 defaultRuntimeRoutes，
+		// 由 routesWithProviderCapabilities 自动追加到 answer_search 末段。
+		"openai_codex": {
+			ID:           "openai_codex",
+			Adapter:      AdapterOpenAICodex,
+			Capabilities: []string{"answer_search"},
+			BaseURL:      "https://api.openai.com/v1",
+			APIKeyEnv:    "OPENAI_API_KEY",
+			Enabled:      false,
 			Settings:     map[string]any{"model": "gpt-4.1"},
-			Aliases:      []string{"openai-responses", "responses"},
+			Aliases:      []string{"openai-codex", "codex", "alpha-search", "openai-alpha-search"},
 		},
 		"exa": {
 			ID:           "exa",

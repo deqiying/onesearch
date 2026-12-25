@@ -8,7 +8,7 @@ This page describes runtime configuration, not the CLI command manifest returned
 
 Windows, macOS, and Linux default to `~/.config/onesearch/config.json`. Override the directory with `ONESEARCH_CONFIG_DIR`. Ordinary commands create missing configuration and continue; `schema`, command-level `--help`, and `skills list/show` return before runtime loading without initializing configuration.
 
-Only `deepwiki` and `anysearch` are initially enabled. xAI, both OpenAI adapters, Exa, Context7, Zhipu, Tavily, Firecrawl, DeepSeek, DDG, and Freecrawl start disabled. Configure providers before normal `search` use.
+Only `deepwiki` and `anysearch` are initially enabled. xAI, all three OpenAI adapters, Exa, Context7, Zhipu, Tavily, Firecrawl, DeepSeek, DDG, and Freecrawl start disabled. Configure providers before normal `search` use.
 
 ## Schema and routing
 
@@ -62,12 +62,13 @@ $env:OPENAI_COMPATIBLE_API_KEY |
 
 ## Adapter limits
 
-- `openai_responses` calls the JSON-only standalone SearchRequest route `/v1/alpha/search`. This is this project's adapter choice, not a claim that the public Responses API migrated wholesale.
-- `openai_chat_completions` calls `/v1/chat/completions`, supports JSON/SSE, and can pass through `tools` and `tool_choice`.
-- The adapters do not downgrade into each other; Alpha failures enter normal cross-provider fallback.
-- `openai_responses` requires an API root base URL. Full endpoints ending in `/alpha/search` or `/responses` are rejected.
+- `openai_responses` calls the standard OpenAI `POST /v1/responses` endpoint with JSON/SSE support, defaulting to `tools: ["web_search"]`, `tool_choice: "required"`, and `include: ["web_search_call.action.sources"]` (set `"include": false` in `settings` if a gateway rejects `include`). It extracts both inline `url_citation` annotations and `web_search_call.action.sources`.
+- `openai_codex` calls the JSON-only standalone SearchRequest route `POST /v1/alpha/search` (Codex standalone search protocol). It starts disabled, is automatically appended to the end of `answer_search`, shares `OPENAI_API_KEY`, and ignores `--stream` and Responses-only settings.
+- `openai_chat_completions` (`openai_compatible`) calls `POST /v1/chat/completions`, supports JSON/SSE, optionally passes through `tools`, `tool_choice`, and `web_search_options`, and extracts both standard `url_citation` annotations and legacy `citations`.
+- The three OpenAI adapters do not downgrade into each other; failures enter normal cross-provider fallback.
+- `openai_responses` and `openai_codex` require an API root base URL. Full endpoints ending in `/responses` or `/alpha/search` are rejected.
 - Context7 requests require an API key.
-- `deepseek_tools` calls DeepSeek `POST /v1/tools/search` and `/v1/tools/fetch`, reads the key from `DEEPSEEK_API_KEY`, and is disabled by default; the upstream bills per successful request. The base URL must be the API root (default `https://api.deepseek.com`; a `/v1` suffix is also accepted), and full endpoints such as `/v1/tools/search` are rejected. Its effective fallback position is last for `source_search` and after AnySearch but before Exa for `page_fetch`.
+- `deepseek_tools` calls DeepSeek `POST /v1/tools/search` and `/v1/tools/fetch`, reads the key from `DEEPSEEK_API_KEY`, and is disabled by default; the upstream bills per successful request (100 QPS for Search, 25 QPS for Fetch; `query` and `ori_question` accept up to 10,000 Unicode characters). The base URL must be the API root (default `https://api.deepseek.com`; a `/v1` suffix is also accepted), and full endpoints such as `/v1/tools/search` are rejected. Its effective fallback position is last for `source_search` and after AnySearch but before Exa for `page_fetch`.
 - DDG and Freecrawl use the local `mcp_stdio` bridge and are disabled/direct-only by default. Enable and explicitly route them to use them in workflows. Pin Freecrawl deployments and rely on runtime tool discovery.
 
 ## Diagnose readiness
@@ -83,4 +84,4 @@ See [getting started](../guides/getting-started.en.md) for onboarding and the [C
 
 - [Paths and initialization](../../internal/config/config.go), [runtime merging and readiness](../../internal/config/runtime.go)
 - [Provider setup](../../internal/config/provider_setup.go) and [tests](../../internal/config/provider_setup_test.go)
-- [Safe setup design](../decisions/cli-provider-setup-technical-design.md), [Alpha Search decision](../decisions/openai-responses-alpha-search-technical-design.md) (Chinese)
+- [Safe setup design](../decisions/cli-provider-setup-technical-design.md), [OpenAI Codex split and DeepSeek alignment](../decisions/openai-codex-split-and-deepseek-alignment-technical-design.md) (Chinese)

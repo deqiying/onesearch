@@ -24,7 +24,7 @@ onesearch deepseek fetch "https://example.com/article" --format json
 
 ## Query Operators
 
-Queries are 1-128 characters. Operators are passed through to DeepSeek and can be combined:
+Queries are 1-10000 characters. Operators are passed through to DeepSeek and can be combined:
 
 - `site:example.com` limits results to a domain; `-site:example.com` excludes it.
 - `-keyword` excludes a term; `-"exact phrase"` excludes a phrase; `"exact phrase"` requires a phrase.
@@ -42,7 +42,7 @@ Scores rank candidates; they are not evidence. Fetch authoritative pages before 
 
 ## Cost and Limits
 
-Search and Fetch are billed per successful request, and each API allows about 5 QPS per account; Fetch also limits requests per target domain. Do not loop or fan out requests; keep `--count` small.
+Standalone Search and Fetch APIs are billed per successful request (failed or empty responses are not billed). Account limits are 100 QPS for Search and 25 QPS for Fetch; Fetch also enforces per-domain QPS limits. Do not loop or fan out requests; keep `--count` small.
 
 ## Output and Recovery
 

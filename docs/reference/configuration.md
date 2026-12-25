@@ -8,7 +8,7 @@
 
 Windows、macOS、Linux 默认使用 `~/.config/onesearch/config.json`；`ONESEARCH_CONFIG_DIR` 可覆盖目录。首次普通命令会创建缺失的目录和配置并继续执行；`schema`、命令级 `--help`、`skills list/show` 在 runtime 加载前返回，不初始化配置。
 
-初始 schema 只启用 `deepwiki` 和 `anysearch`。`xai`、两个 OpenAI adapter、Exa、Context7、Zhipu、Tavily、Firecrawl、DeepSeek、DDG 和 Freecrawl 默认禁用，普通 `search` 需先完成 provider 配置。
+初始 schema 只启用 `deepwiki` 和 `anysearch`。`xai`、三个 OpenAI adapter、Exa、Context7、Zhipu、Tavily、Firecrawl、DeepSeek、DDG 和 Freecrawl 默认禁用，普通 `search` 需先完成 provider 配置。
 
 ## Schema 与路由
 
@@ -62,12 +62,13 @@ $env:OPENAI_COMPATIBLE_API_KEY |
 
 ## Adapter 限制
 
-- `openai_responses` 调用 JSON-only standalone SearchRequest `/v1/alpha/search`；这是本项目 adapter 的协议选择，不意味着公共 Responses API 整体迁移。
-- `openai_chat_completions` 调用 `/v1/chat/completions`，支持 JSON/SSE，并可透传 `tools`、`tool_choice`。
-- 两者不互相降级；Alpha 失败进入普通跨 provider fallback。
-- `openai_responses` 的 base URL 必须是 API 根路径；以 `/alpha/search` 或 `/responses` 结尾的完整 endpoint 会被拒绝。
+- `openai_responses` 调用 OpenAI 标准 `POST /v1/responses`，支持 JSON/SSE，默认携带 `tools: ["web_search"]`、`tool_choice: "required"` 与 `include: ["web_search_call.action.sources"]`（若中转站不支持 `include`，可在 `settings` 中设 `"include": false` 关闭）；同时解析 `url_citation` 与 `web_search_call.action.sources`。
+- `openai_codex` 调用 JSON-only standalone SearchRequest `POST /v1/alpha/search`（Codex 独立搜索协议），默认禁用且自动追加到 `answer_search` 路由末段，共用 `OPENAI_API_KEY`，忽略 `--stream` 与 Responses 专属参数。
+- `openai_chat_completions`（`openai_compatible`）调用 `POST /v1/chat/completions`，支持 JSON/SSE、可选透传 `tools` / `tool_choice` / `web_search_options`，并解析标准 `url_citation` annotations 与非标准 `citations`。
+- 三个 OpenAI adapter 之间不互相降级；失败进入普通跨 provider fallback。
+- `openai_responses` 与 `openai_codex` 的 base URL 必须是 API 根路径；以 `/responses` 或 `/alpha/search` 结尾的完整 endpoint 会被拒绝。
 - Context7 请求需要 API key。
-- `deepseek_tools` 调用 DeepSeek `POST /v1/tools/search` 与 `/v1/tools/fetch`，凭据环境变量为 `DEEPSEEK_API_KEY`，默认禁用；上游按成功请求计费。base URL 必须是 API 根路径（默认 `https://api.deepseek.com`，也接受 `/v1` 后缀），完整 endpoint（如 `/v1/tools/search`）会被拒绝。有效 fallback 位于 `source_search` 末段，`page_fetch` 位于 AnySearch 之后、Exa 之前。
+- `deepseek_tools` 调用 DeepSeek `POST /v1/tools/search` 与 `/v1/tools/fetch`，凭据环境变量为 `DEEPSEEK_API_KEY`，默认禁用；上游按成功请求计费（Search 100 QPS / Fetch 25 QPS；`query` 与 `ori_question` 上限为 10,000 个 Unicode 字符）。base URL 必须是 API 根路径（默认 `https://api.deepseek.com`，也接受 `/v1` 后缀），完整 endpoint（如 `/v1/tools/search`）会被拒绝。有效 fallback 位于 `source_search` 末段，`page_fetch` 位于 AnySearch 之后、Exa 之前。
 - DDG 与 Freecrawl 使用本地 `mcp_stdio` bridge，默认禁用且 direct-only；只有显式启用并加入 routes 才参与 workflow。Freecrawl 应固定部署版本，以运行时 tool discovery 为准。
 
 ## Readiness 排查
@@ -83,4 +84,4 @@ $env:OPENAI_COMPATIBLE_API_KEY |
 
 - [配置路径与初始化](../../internal/config/config.go)、[runtime 合并与 readiness](../../internal/config/runtime.go)
 - [Provider setup 实现](../../internal/config/provider_setup.go)与[测试](../../internal/config/provider_setup_test.go)
-- [安全配置设计](../decisions/cli-provider-setup-technical-design.md)、[Alpha Search 协议决定](../decisions/openai-responses-alpha-search-technical-design.md)
+- [安全配置设计](../decisions/cli-provider-setup-technical-design.md)、[OpenAI Codex 拆分与 DeepSeek 协议对齐](../decisions/openai-codex-split-and-deepseek-alignment-technical-design.md)

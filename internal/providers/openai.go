@@ -27,12 +27,13 @@ Guidelines:
 - Be direct and concise.`
 
 type OpenAICompatible struct {
-	APIURL     string
-	APIKey     string
-	Model      string
-	Stream     bool
-	Tools      []map[string]any
-	ToolChoice any
+	APIURL           string
+	APIKey           string
+	Model            string
+	Stream           bool
+	Tools            []map[string]any
+	ToolChoice       any
+	WebSearchOptions map[string]any
 }
 
 func (p OpenAICompatible) Name() string {
@@ -57,6 +58,9 @@ func (p OpenAICompatible) Search(ctx context.Context, query, platform string) (s
 	}
 	if p.ToolChoice != nil {
 		payload["tool_choice"] = p.ToolChoice
+	}
+	if len(p.WebSearchOptions) > 0 {
+		payload["web_search_options"] = p.WebSearchOptions
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -114,6 +118,8 @@ func parseChatCompletion(data []byte) (string, error) {
 
 func parseChatSSE(data []byte) (string, error) {
 	var content strings.Builder
+	var sources []map[string]any
+	seen := map[string]struct{}{}
 	for _, event := range parseSSEEvents(data) {
 		payload := strings.TrimSpace(event.Data)
 		if payload == "" || payload == "[DONE]" {
@@ -126,6 +132,17 @@ func parseChatSSE(data []byte) (string, error) {
 		if errorType, message := extractProviderErrorFromMap(item); errorType != "" || message != "" {
 			return "", &ProviderError{Type: errorType, Message: message}
 		}
+		for _, source := range extractCitations(item) {
+			urlValue, _ := source["url"].(string)
+			if urlValue == "" {
+				continue
+			}
+			if _, ok := seen[urlValue]; ok {
+				continue
+			}
+			seen[urlValue] = struct{}{}
+			sources = append(sources, source)
+		}
 		if choices, ok := item["choices"].([]any); ok && len(choices) > 0 {
 			if choice, ok := choices[0].(map[string]any); ok {
 				if delta, ok := choice["delta"].(map[string]any); ok {
@@ -136,7 +153,12 @@ func parseChatSSE(data []byte) (string, error) {
 			}
 		}
 	}
-	return content.String(), nil
+	text := content.String()
+	if strings.TrimSpace(text) != "" && len(sources) > 0 {
+		encoded, _ := json.Marshal(sources)
+		return strings.TrimSpace(text) + "\n\nsources(" + string(encoded) + ")", nil
+	}
+	return text, nil
 }
 
 func extractCitations(body map[string]any) []map[string]any {
@@ -154,6 +176,9 @@ func extractCitations(body map[string]any) []map[string]any {
 			seen[item] = struct{}{}
 			out = append(out, map[string]any{"url": item})
 		case map[string]any:
+			if nested, ok := item["url_citation"].(map[string]any); ok {
+				item = nested
+			}
 			url, _ := item["url"].(string)
 			if url == "" {
 				url, _ = item["href"].(string)
@@ -193,6 +218,17 @@ func extractCitations(body map[string]any) []map[string]any {
 					}
 				} else {
 					add(citations)
+				}
+			}
+			if annotations, ok := item["annotations"].([]any); ok {
+				for _, rawAnnotation := range annotations {
+					annotation, ok := rawAnnotation.(map[string]any)
+					if !ok {
+						continue
+					}
+					if annotation["type"] == "url_citation" || annotation["url_citation"] != nil {
+						add(annotation)
+					}
 				}
 			}
 			for _, nested := range item {

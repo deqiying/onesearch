@@ -222,8 +222,15 @@ func TestOpenAIResponsesAdapterIsSupported(t *testing.T) {
 
 	runtime := LoadRuntime(cfg)
 	definition := runtime.Providers["openai_responses"]
-	if !reflect.DeepEqual(definition.Settings, map[string]any{"model": "gpt-4.1"}) {
-		t.Fatalf("openai_responses default settings = %#v", definition.Settings)
+	wantSettings := map[string]any{
+		"model":       "gpt-4.1",
+		"stream":      false,
+		"tools":       []string{"web_search"},
+		"tool_choice": "required",
+		"include":     []string{"web_search_call.action.sources"},
+	}
+	if !reflect.DeepEqual(definition.Settings, wantSettings) {
+		t.Fatalf("openai_responses default settings = %#v, want %#v", definition.Settings, wantSettings)
 	}
 	if !reflect.DeepEqual(definition.Aliases, []string{"openai-responses", "responses"}) {
 		t.Fatalf("openai_responses aliases = %#v", definition.Aliases)
@@ -235,6 +242,35 @@ func TestOpenAIResponsesAdapterIsSupported(t *testing.T) {
 	provider := runtime.ResolveProviders(cfg, "answer_search", "auto", true)[0]
 	if !provider.Available || provider.UnavailableReason == "unsupported_adapter" {
 		t.Fatalf("openai_responses provider = %#v", provider)
+	}
+}
+
+func TestOpenAICodexAdapterAndAutoAppendedRoute(t *testing.T) {
+	clearProviderEnv(t)
+	t.Setenv("OPENAI_API_KEY", "openai-secret")
+	for name, raw := range map[string]map[string]any{"builtin": nil, "initial_schema": InitialRuntimeSchema()} {
+		t.Run(name, func(t *testing.T) {
+			cfg := testConfig(t, raw)
+			runtime := LoadRuntime(cfg)
+			definition := runtime.Providers["openai_codex"]
+			if definition.Adapter != AdapterOpenAICodex || definition.APIKeyEnv != "OPENAI_API_KEY" || definition.BaseURL != "https://api.openai.com/v1" {
+				t.Fatalf("openai_codex definition = %#v", definition)
+			}
+			if !reflect.DeepEqual(definition.Settings, map[string]any{"model": "gpt-4.1"}) {
+				t.Fatalf("openai_codex settings = %#v", definition.Settings)
+			}
+			if !reflect.DeepEqual(definition.Aliases, []string{"openai-codex", "codex", "alpha-search", "openai-alpha-search"}) {
+				t.Fatalf("openai_codex aliases = %#v", definition.Aliases)
+			}
+			wantRoute := []string{"xai", "openai_compatible", "openai_responses", "openai_codex"}
+			if got := runtime.Routes["answer_search"]; !reflect.DeepEqual(got, wantRoute) {
+				t.Fatalf("answer_search route = %#v, want %#v", got, wantRoute)
+			}
+			resolved := runtime.ResolveProviders(cfg, "answer_search", "codex", true)
+			if len(resolved) != 1 || resolved[0].ID != "openai_codex" || resolved[0].Available || resolved[0].UnavailableReason != "disabled" {
+				t.Fatalf("default openai_codex resolved = %#v, want disabled", resolved)
+			}
+		})
 	}
 }
 
@@ -522,7 +558,7 @@ func TestEnsureInitializedCreatesRuntimeSchema(t *testing.T) {
 		t.Fatalf("generated config missing xai provider: %#v", data["providers"])
 	}
 	providers := data["providers"].(map[string]any)
-	for _, id := range []string{"xai", "openai_compatible", "exa", "context7", "zhipu", "tavily", "firecrawl", "ddg", "freecrawl"} {
+	for _, id := range []string{"xai", "openai_compatible", "openai_responses", "openai_codex", "exa", "context7", "zhipu", "tavily", "firecrawl", "deepseek", "ddg", "freecrawl"} {
 		provider := providers[id].(map[string]any)
 		if provider["enabled"] != false {
 			t.Fatalf("%s enabled = %#v, want false", id, provider["enabled"])

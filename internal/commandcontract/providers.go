@@ -98,8 +98,8 @@ func providerDefinitions() []CommandDefinition {
 			optionDefault("content_size", "content-size", TypeString, "medium", "Returned content size."),
 		}),
 
-		// DeepSeek 请求字段与上游 /v1/tools/search、/v1/tools/fetch 一一对应；query 的 1-128 字符约束由 provider 校验。
-		providerCommand("deepseek.search", "deepseek", []string{"deepseek", "search"}, "Search the web with DeepSeek.", []string{"source_search"}, []PositionalDefinition{positional("query", "Search query (1-128 characters); search operators are passed through.", true)}, []OptionDefinition{
+		// DeepSeek 请求字段与上游 /v1/tools/search、/v1/tools/fetch 一一对应；query 的 1-10000 字符约束由 provider 校验。
+		providerCommand("deepseek.search", "deepseek", []string{"deepseek", "search"}, "Search the web with DeepSeek.", []string{"source_search"}, []PositionalDefinition{positional("query", "Search query (1-10000 characters); search operators are passed through.", true)}, []OptionDefinition{
 			boundedIntegerOption("count", "count", 10, 1, 50, "Number of results."),
 			optionDefault("need_content", "need-content", TypeBoolean, false, "Include page body text in results."),
 			optionDefault("ori_question", "ori-question", TypeString, "", "Original user question used to interpret search intent."),

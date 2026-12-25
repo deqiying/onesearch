@@ -13,7 +13,7 @@ import (
 
 // DeepSeek 上游 /v1/tools/search 与 /v1/tools/fetch 的硬约束；违反时本地返回 parameter_error，不发请求。
 const (
-	DeepSeekMaxQueryRunes = 128
+	DeepSeekMaxQueryRunes = 10000
 	DeepSeekMinCount      = 1
 	DeepSeekMaxCount      = 50
 	deepSeekMaxURLLength  = 8192
@@ -143,15 +143,15 @@ func (p DeepSeek) headers() map[string]string {
 func newDeepSeekSearchRequest(query string, options DeepSeekSearchOptions) (deepSeekSearchRequest, error) {
 	query = strings.TrimSpace(query)
 	if query == "" || utf8.RuneCountInString(query) > DeepSeekMaxQueryRunes {
-		return deepSeekSearchRequest{}, deepSeekParameterError("DeepSeek search query must be 1-128 characters and not blank")
+		return deepSeekSearchRequest{}, deepSeekParameterError("DeepSeek search query must be 1-10000 characters and not blank")
 	}
 	if options.Count < DeepSeekMinCount || options.Count > DeepSeekMaxCount {
 		return deepSeekSearchRequest{}, deepSeekParameterError("DeepSeek search count must be between 1 and 50")
 	}
-	// ori_question 的上游约束是 1-128 字符，空字符串本身非法，因此为空时省略字段。
+	// ori_question 的上游约束是 1-10000 字符，空字符串本身非法，因此为空时省略字段。
 	oriQuestion := strings.TrimSpace(options.OriQuestion)
 	if utf8.RuneCountInString(oriQuestion) > DeepSeekMaxQueryRunes {
-		return deepSeekSearchRequest{}, deepSeekParameterError("DeepSeek search ori_question must be 1-128 characters")
+		return deepSeekSearchRequest{}, deepSeekParameterError("DeepSeek search ori_question must be 1-10000 characters")
 	}
 	// localization 只做格式校验，错误消息不回显其值，避免把调用方 IP 写入输出。
 	localization := strings.TrimSpace(options.Localization)

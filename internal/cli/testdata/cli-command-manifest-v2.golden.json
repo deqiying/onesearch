@@ -2587,7 +2587,7 @@
             }
           },
           "query": {
-            "description": "Search query (1-128 characters); search operators are passed through.",
+            "description": "Search query (1-10000 characters); search operators are passed through.",
             "minLength": 1,
             "type": "string",
             "x-cli-binding": {

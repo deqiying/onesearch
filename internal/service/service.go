@@ -820,16 +820,18 @@ func compactSkippedProviders(value any) []map[string]any {
 }
 
 type mainProviderConfig struct {
-	Provider    string
-	DisplayName string
-	Mode        string
-	APIURL      string
-	APIKey      string
-	Model       string
-	Stream      bool
-	Tools       []map[string]any
-	ToolChoice  any
-	Search      func(context.Context, string, string) (string, error)
+	Provider         string
+	DisplayName      string
+	Mode             string
+	APIURL           string
+	APIKey           string
+	Model            string
+	Stream           bool
+	Tools            []map[string]any
+	ToolChoice       any
+	Include          []string
+	WebSearchOptions map[string]any
+	Search           func(context.Context, string, string) (string, error)
 }
 
 type answerSearchBuilder func(config.ResolvedProvider, string, *bool) mainProviderConfig
@@ -838,6 +840,7 @@ var answerSearchAdapters = map[string]answerSearchBuilder{
 	config.AdapterXAIResponses:         buildXAIResponsesRunner,
 	config.AdapterOpenAIChatCompletion: buildOpenAICompatibleRunner,
 	config.AdapterOpenAIResponses:      buildOpenAIResponsesRunner,
+	config.AdapterOpenAICodex:          buildOpenAICodexRunner,
 }
 
 func (s *Service) mainProviderConfigs(modelOverride, filter string, streamOverride *bool) ([]mainProviderConfig, error) {
@@ -877,27 +880,36 @@ func buildOpenAICompatibleRunner(provider config.ResolvedProvider, modelOverride
 	stream := provider.SettingBool("stream", false)
 	tools := toolsFromSetting(provider.Settings["tools"], nil)
 	toolChoice := toolChoiceFromSetting(provider.Settings["tool_choice"], nil)
+	webSearchOptions := mapFromSetting(provider.Settings["web_search_options"])
 	if streamOverride != nil {
 		stream = *streamOverride
 	}
 	return mainProviderConfig{
-		Provider:    provider.ID,
-		DisplayName: provider.ID,
-		Mode:        "chat-completions",
-		APIURL:      provider.BaseURL,
-		APIKey:      provider.APIKey,
-		Model:       model,
-		Stream:      stream,
-		Tools:       tools,
-		ToolChoice:  toolChoice,
+		Provider:         provider.ID,
+		DisplayName:      provider.ID,
+		Mode:             "chat-completions",
+		APIURL:           provider.BaseURL,
+		APIKey:           provider.APIKey,
+		Model:            model,
+		Stream:           stream,
+		Tools:            tools,
+		ToolChoice:       toolChoice,
+		WebSearchOptions: webSearchOptions,
 		Search: func(ctx context.Context, query, platform string) (string, error) {
-			return providers.OpenAICompatible{APIURL: provider.BaseURL, APIKey: provider.APIKey, Model: model, Stream: stream, Tools: tools, ToolChoice: toolChoice}.Search(ctx, query, platform)
+			return providers.OpenAICompatible{APIURL: provider.BaseURL, APIKey: provider.APIKey, Model: model, Stream: stream, Tools: tools, ToolChoice: toolChoice, WebSearchOptions: webSearchOptions}.Search(ctx, query, platform)
 		},
 	}
 }
 
-func buildOpenAIResponsesRunner(provider config.ResolvedProvider, modelOverride string, _ *bool) mainProviderConfig {
+func buildOpenAIResponsesRunner(provider config.ResolvedProvider, modelOverride string, streamOverride *bool) mainProviderConfig {
 	model := valueOr(modelOverride, provider.SettingString("model", "gpt-4.1"))
+	stream := provider.SettingBool("stream", false)
+	if streamOverride != nil {
+		stream = *streamOverride
+	}
+	tools := toolsFromSetting(provider.Settings["tools"], toolPayloads("web_search"))
+	toolChoice := toolChoiceFromSetting(provider.Settings["tool_choice"], "required")
+	include := includeFromSetting(provider.Settings["include"], []string{"web_search_call.action.sources"})
 	return mainProviderConfig{
 		Provider:    provider.ID,
 		DisplayName: provider.ID,
@@ -905,8 +917,27 @@ func buildOpenAIResponsesRunner(provider config.ResolvedProvider, modelOverride 
 		APIURL:      provider.BaseURL,
 		APIKey:      provider.APIKey,
 		Model:       model,
+		Stream:      stream,
+		Tools:       tools,
+		ToolChoice:  toolChoice,
+		Include:     include,
 		Search: func(ctx context.Context, query, platform string) (string, error) {
-			return providers.OpenAIResponses{APIURL: provider.BaseURL, APIKey: provider.APIKey, Model: model}.Search(ctx, query, platform)
+			return providers.OpenAIResponses{APIURL: provider.BaseURL, APIKey: provider.APIKey, Model: model, Stream: stream, Tools: tools, ToolChoice: toolChoice, Include: include}.Search(ctx, query, platform)
+		},
+	}
+}
+
+func buildOpenAICodexRunner(provider config.ResolvedProvider, modelOverride string, _ *bool) mainProviderConfig {
+	model := valueOr(modelOverride, provider.SettingString("model", "gpt-4.1"))
+	return mainProviderConfig{
+		Provider:    provider.ID,
+		DisplayName: provider.ID,
+		Mode:        "openai-codex",
+		APIURL:      provider.BaseURL,
+		APIKey:      provider.APIKey,
+		Model:       model,
+		Search: func(ctx context.Context, query, platform string) (string, error) {
+			return providers.OpenAICodex{APIURL: provider.BaseURL, APIKey: provider.APIKey, Model: model}.Search(ctx, query, platform)
 		},
 	}
 }
@@ -1941,6 +1972,59 @@ func compactToolPayload(input map[string]any) map[string]any {
 			continue
 		}
 		out[key] = value
+	}
+	return out
+}
+
+// includeFromSetting 解析 Responses API 的 include 列表；配置显式写 false 时关闭默认 include。
+func includeFromSetting(value any, fallback []string) []string {
+	switch typed := value.(type) {
+	case bool:
+		if !typed {
+			return nil
+		}
+	case []string:
+		var out []string
+		for _, item := range typed {
+			if text := strings.TrimSpace(item); text != "" {
+				out = append(out, text)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	case []any:
+		var out []string
+		for _, item := range typed {
+			if text := strings.TrimSpace(stringValue(item)); text != "" {
+				out = append(out, text)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	case string:
+		var out []string
+		for _, item := range strings.Split(typed, ",") {
+			if text := strings.TrimSpace(item); text != "" {
+				out = append(out, text)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return append([]string{}, fallback...)
+}
+
+func mapFromSetting(value any) map[string]any {
+	raw, ok := value.(map[string]any)
+	if !ok || len(raw) == 0 {
+		return nil
+	}
+	out := compactToolPayload(raw)
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }

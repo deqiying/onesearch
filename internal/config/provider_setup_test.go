@@ -24,6 +24,21 @@ func TestResolveProviderSetupAcceptsKebabCaseAndAlias(t *testing.T) {
 	if xai.Provider.ID != "xai" {
 		t.Fatalf("alias resolved to %q", xai.Provider.ID)
 	}
+
+	codex, err := ResolveProviderSetup(cfg, "openai-codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if codex.Provider.ID != "openai_codex" || !codex.RequiresAPIKey || !codex.SupportsBaseURL {
+		t.Fatalf("codex spec = %#v", codex)
+	}
+	codexAlias, err := ResolveProviderSetup(cfg, "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if codexAlias.Provider.ID != "openai_codex" {
+		t.Fatalf("codex alias resolved to %q", codexAlias.Provider.ID)
+	}
 }
 
 func TestResolveProviderSetupDeepSeekRequiresKeyAndSupportsBaseURL(t *testing.T) {

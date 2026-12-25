@@ -111,7 +111,7 @@ func TestOpenAIAlphaSearchWireAndBaseURLs(t *testing.T) {
 			}))
 			defer server.Close()
 
-			got, err := (OpenAIResponses{APIURL: tt.baseURL(server.URL), APIKey: "test-key", Model: "gpt-test"}).Search(t.Context(), "query", "")
+			got, err := (OpenAICodex{APIURL: tt.baseURL(server.URL), APIKey: "test-key", Model: "gpt-test"}).Search(t.Context(), "query", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -130,7 +130,7 @@ func TestOpenAIAlphaSearchRejectsEmptyQueryWithoutRequest(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := (OpenAIResponses{APIURL: server.URL, APIKey: "key", Model: "gpt-test"}).Search(t.Context(), " \n\t ", "")
+	_, err := (OpenAICodex{APIURL: server.URL, APIKey: "key", Model: "gpt-test"}).Search(t.Context(), " \n\t ", "")
 	errorType, _ := ErrorPayload(err)
 	if errorType != "parameter_error" {
 		t.Fatalf("error type = %q, want parameter_error; err=%v", errorType, err)
@@ -230,7 +230,7 @@ func TestOpenAIAlphaSearchHTTPErrorClassification(t *testing.T) {
 			}))
 			defer server.Close()
 
-			_, err := (OpenAIResponses{APIURL: server.URL, APIKey: "key", Model: "gpt-test"}).Search(t.Context(), "query", "")
+			_, err := (OpenAICodex{APIURL: server.URL, APIKey: "key", Model: "gpt-test"}).Search(t.Context(), "query", "")
 			errorType, message := ErrorPayload(err)
 			if errorType != tt.wantType || !strings.Contains(message, "HTTP ") {
 				t.Fatalf("error type = %q, message = %q, want %q with status", errorType, message, tt.wantType)
@@ -249,7 +249,7 @@ func TestOpenAIAlphaSearchResponseLimitAndCancellation(t *testing.T) {
 		}))
 		defer server.Close()
 
-		_, err := (OpenAIResponses{APIURL: server.URL, APIKey: "key", Model: "gpt-test"}).Search(t.Context(), "query", "")
+		_, err := (OpenAICodex{APIURL: server.URL, APIKey: "key", Model: "gpt-test"}).Search(t.Context(), "query", "")
 		errorType, _ := ErrorPayload(err)
 		if errorType != "upstream_error" {
 			t.Fatalf("error type = %q, want upstream_error; err=%v", errorType, err)
@@ -259,7 +259,7 @@ func TestOpenAIAlphaSearchResponseLimitAndCancellation(t *testing.T) {
 	t.Run("canceled_context", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		_, err := (OpenAIResponses{APIURL: "http://127.0.0.1:1", APIKey: "key", Model: "gpt-test"}).Search(ctx, "query", "")
+		_, err := (OpenAICodex{APIURL: "http://127.0.0.1:1", APIKey: "key", Model: "gpt-test"}).Search(ctx, "query", "")
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("error = %v, want context.Canceled", err)
 		}
@@ -269,7 +269,7 @@ func TestOpenAIAlphaSearchResponseLimitAndCancellation(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 		serverURL := server.URL
 		server.Close()
-		_, err := (OpenAIResponses{APIURL: serverURL, APIKey: "key", Model: "gpt-test"}).Search(t.Context(), "query", "")
+		_, err := (OpenAICodex{APIURL: serverURL, APIKey: "key", Model: "gpt-test"}).Search(t.Context(), "query", "")
 		errorType, _ := ErrorPayload(err)
 		if errorType != "network_error" {
 			t.Fatalf("error type = %q, want network_error; err=%v", errorType, err)
@@ -296,7 +296,7 @@ func TestOpenAIAlphaSearchHTTPErrorDoesNotExposeEncryptedOutput(t *testing.T) {
 			}))
 			defer server.Close()
 
-			_, err := (OpenAIResponses{APIURL: server.URL, APIKey: "key", Model: "gpt-test"}).Search(t.Context(), "query", "")
+			_, err := (OpenAICodex{APIURL: server.URL, APIKey: "key", Model: "gpt-test"}).Search(t.Context(), "query", "")
 			_, message := ErrorPayload(err)
 			if err == nil || strings.Contains(err.Error(), "opaque-secret") || strings.Contains(message, "opaque-secret") {
 				t.Fatalf("error must not expose encrypted_output: err=%v message=%q", err, message)
@@ -315,7 +315,7 @@ func TestOpenAIAlphaSearchRejectsCompleteEndpointBaseURL(t *testing.T) {
 			}))
 			defer server.Close()
 
-			_, err := (OpenAIResponses{APIURL: server.URL + endpoint, APIKey: "key", Model: "gpt-test"}).Search(t.Context(), "query", "")
+			_, err := (OpenAICodex{APIURL: server.URL + endpoint, APIKey: "key", Model: "gpt-test"}).Search(t.Context(), "query", "")
 			errorType, _ := ErrorPayload(err)
 			if errorType != "parameter_error" {
 				t.Fatalf("error type = %q, want parameter_error; err=%v", errorType, err)
